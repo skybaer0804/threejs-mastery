@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>08. 안개 (Fog)</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #ui {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      color: #fff;
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(0,0,0,0.7);
+      padding: 14px 18px;
+      border-radius: 8px;
+      line-height: 2.2;
+      min-width: 260px;
+    }
+    #ui h3 { color: #ffcc44; font-size: 13px; margin-bottom: 6px; }
+    label { display: block; color: #aaa; }
+    .btn-group { display: flex; gap: 8px; margin: 6px 0; }
+    .btn {
+      padding: 5px 12px;
+      background: #333;
+      color: #fff;
+      border: 1px solid #555;
+      border-radius: 4px;
+      cursor: pointer;
+      font-family: monospace;
+      font-size: 12px;
+    }
+    .btn.active { background: #1a5c3a; border-color: #44cc88; }
+    input[type=range] { width: 150px; vertical-align: middle; }
+    .val { color: #44ffcc; }
+    select { background: #333; color: #fff; border: 1px solid #555; padding: 2px 6px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="ui">
+    <h3>안개 설정</h3>
+
+    <div class="btn-group">
+      <button class="btn active" id="btnFog">Fog (선형)</button>
+      <button class="btn" id="btnFogExp2">FogExp2 (지수)</button>
+      <button class="btn" id="btnNone">없음</button>
+    </div>
+
+    <label id="nearLabel">
+      Near: <span class="val" id="nearVal">10</span><br>
+      <input type="range" id="nearSlider" min="1" max="100" value="10" />
+    </label>
+
+    <label id="farLabel">
+      Far: <span class="val" id="farVal">80</span><br>
+      <input type="range" id="farSlider" min="10" max="300" value="80" />
+    </label>
+
+    <label id="densityLabel" style="display:none;">
+      Density: <span class="val" id="densityVal">0.03</span><br>
+      <input type="range" id="densitySlider" min="1" max="100" value="30" />
+    </label>
+
+    <label style="margin-top: 4px;">
+      안개 색상:
+      <select id="fogColorSelect">
+        <option value="sky">하늘 (0x87CEEB)</option>
+        <option value="white">흰색 (0xffffff)</option>
+        <option value="night">야간 (0x111133)</option>
+        <option value="water">수중 (0x224488)</option>
+        <option value="warm">따뜻한 (0xffeecc)</option>
+      </select>
+    </label>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const canvas = document.querySelector('#c');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, canvas });
+
+    const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 500);
+    camera.position.set(0, 8, 30);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 3, -20);
+    controls.maxPolarAngle = Math.PI * 0.6;
+
+    const scene = new THREE.Scene();
+
+    // ─────────────────────────────────────────
+    // 안개 색상 팔레트
+    // ─────────────────────────────────────────
+    const fogColors = {
+      sky:   0x87CEEB,
+      white: 0xffffff,
+      night: 0x111133,
+      water: 0x224488,
+      warm:  0xffeecc,
+    };
+
+    let currentFogType = 'linear';
+    let fogColor = new THREE.Color(fogColors.sky);
+
+    function applyFog() {
+      if (currentFogType === 'linear') {
+        const near = Number(document.getElementById('nearSlider').value);
+        const far  = Number(document.getElementById('farSlider').value);
+        scene.fog = new THREE.Fog(fogColor.clone(), near, far);
+      } else if (currentFogType === 'exp2') {
+        const density = Number(document.getElementById('densitySlider').value) * 0.001;
+        scene.fog = new THREE.FogExp2(fogColor.clone(), density);
+      } else {
+        scene.fog = null;
+      }
+      scene.background = fogColor.clone();
+    }
+
+    // ─────────────────────────────────────────
+    // 조명
+    // ─────────────────────────────────────────
+    const hemi = new THREE.HemisphereLight(0x87CEEB, 0x556644, 1.5);
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xFFF4D6, 2);
+    sun.position.set(10, 20, 10);
+    scene.add(sun);
+
+    // ─────────────────────────────────────────
+    // 씬 구성 - 깊이 방향으로 오브젝트 배치
+    // ─────────────────────────────────────────
+
+    // 바닥
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(200, 200),
+      new THREE.MeshPhongMaterial({ color: 0x556644 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    // 나무 배열 (깊이 방향으로)
+    function createTree(x, z) {
+      const group = new THREE.Group();
+
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.3, 0.5, 3, 8),
+        new THREE.MeshPhongMaterial({ color: 0x8B6914 })
+      );
+      trunk.position.y = 1.5;
+      group.add(trunk);
+
+      const crown = new THREE.Mesh(
+        new THREE.ConeGeometry(2, 5, 8),
+        new THREE.MeshPhongMaterial({ color: 0x228B22 })
+      );
+      crown.position.y = 6;
+      group.add(crown);
+
+      group.position.set(x, 0, z);
+      return group;
+    }
+
+    // 여러 행으로 나무 배치 (안개 효과 확인용)
+    for (let row = 0; row < 12; row++) {
+      for (let col = -4; col <= 4; col++) {
+        const x = col * 6 + (Math.random() - 0.5) * 2;
+        const z = -row * 10 - 10;
+        scene.add(createTree(x, z));
+      }
+    }
+
+    // 건물들
+    const buildingColors = [0x8899aa, 0xaabb99, 0x998877];
+    for (let i = 0; i < 15; i++) {
+      const h = Math.random() * 10 + 3;
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(3, h, 3),
+        new THREE.MeshPhongMaterial({ color: buildingColors[i % 3] })
+      );
+      mesh.position.set(
+        (Math.random() - 0.5) * 40,
+        h / 2,
+        -Math.random() * 120 - 20
+      );
+      scene.add(mesh);
+    }
+
+    // 초기 안개 적용
+    applyFog();
+
+    // ─────────────────────────────────────────
+    // UI 이벤트
+    // ─────────────────────────────────────────
+    function updateUI() {
+      const isLinear = currentFogType === 'linear';
+      const isExp2   = currentFogType === 'exp2';
+
+      document.getElementById('nearLabel').style.display    = isLinear ? 'block' : 'none';
+      document.getElementById('farLabel').style.display     = isLinear ? 'block' : 'none';
+      document.getElementById('densityLabel').style.display = isExp2   ? 'block' : 'none';
+
+      document.getElementById('btnFog').classList.toggle('active', isLinear);
+      document.getElementById('btnFogExp2').classList.toggle('active', isExp2);
+      document.getElementById('btnNone').classList.toggle('active', currentFogType === 'none');
+    }
+
+    document.getElementById('btnFog').addEventListener('click', () => {
+      currentFogType = 'linear';
+      updateUI();
+      applyFog();
+    });
+    document.getElementById('btnFogExp2').addEventListener('click', () => {
+      currentFogType = 'exp2';
+      updateUI();
+      applyFog();
+    });
+    document.getElementById('btnNone').addEventListener('click', () => {
+      currentFogType = 'none';
+      updateUI();
+      applyFog();
+    });
+
+    document.getElementById('nearSlider').addEventListener('input', e => {
+      document.getElementById('nearVal').textContent = e.target.value;
+      applyFog();
+    });
+    document.getElementById('farSlider').addEventListener('input', e => {
+      document.getElementById('farVal').textContent = e.target.value;
+      applyFog();
+    });
+    document.getElementById('densitySlider').addEventListener('input', e => {
+      document.getElementById('densityVal').textContent = (e.target.value * 0.001).toFixed(3);
+      applyFog();
+    });
+
+    document.getElementById('fogColorSelect').addEventListener('change', e => {
+      fogColor = new THREE.Color(fogColors[e.target.value]);
+      hemi.color.set(fogColor);
+      applyFog();
+    });
+
+    // ─────────────────────────────────────────
+    // 반응형 처리
+    // ─────────────────────────────────────────
+    function resizeRendererToDisplaySize(renderer) {
+      const canvas = renderer.domElement;
+      const pixelRatio = window.devicePixelRatio;
+      const width  = Math.floor(canvas.clientWidth  * pixelRatio);
+      const height = Math.floor(canvas.clientHeight * pixelRatio);
+      const needResize = canvas.width !== width || canvas.height !== height;
+      if (needResize) renderer.setSize(width, height, false);
+      return needResize;
+    }
+
+    // ─────────────────────────────────────────
+    // 애니메이션
+    // ─────────────────────────────────────────
+    function animate(time) {
+      time *= 0.001;
+
+      if (resizeRendererToDisplaySize(renderer)) {
+        const canvas = renderer.domElement;
+        camera.aspect = canvas.clientWidth / canvas.clientHeight;
+        camera.updateProjectionMatrix();
+      }
+
+      // 카메라 천천히 앞으로 이동 (안개 효과 체험)
+      // 직접 OrbitControls로 조작 가능
+
+      controls.update();
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02. 씬 그래프 - 태양계</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #000010; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #info {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      color: #fff;
+      font-family: monospace;
+      font-size: 13px;
+      background: rgba(0,0,0,0.6);
+      padding: 12px 16px;
+      border-radius: 8px;
+      line-height: 1.8;
+      pointer-events: none;
+    }
+    #tree {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      color: #aef;
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(0,0,0,0.6);
+      padding: 12px 16px;
+      border-radius: 8px;
+      line-height: 1.8;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="info">
+    <strong>02. 씬 그래프 - 태양계</strong><br>
+    계층 구조를 활용한 공전/자전<br>
+    <br>
+    · 태양 - 자전<br>
+    · 지구 - 태양 공전 + 자전<br>
+    · 달 - 지구 공전<br>
+    · 화성 - 태양 공전
+  </div>
+
+  <div id="tree">
+    <strong>씬 그래프 구조</strong><br>
+    scene<br>
+    &nbsp;└── solarSystem<br>
+    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├── ☀ sunMesh<br>
+    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├── earthOrbit<br>
+    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;├── 🌍 earthMesh<br>
+    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;└── moonOrbit<br>
+    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└── 🌙 moonMesh<br>
+    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└── marsOrbit<br>
+    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└── 🔴 marsMesh
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // ─────────────────────────────────────────
+    // 기본 설정
+    // ─────────────────────────────────────────
+    const canvas = document.querySelector('#c');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, canvas });
+
+    const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 200);
+    camera.position.set(0, 30, 50);
+    camera.lookAt(0, 0, 0);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x000010);
+
+    // 별빛 효과 (작은 점들)
+    const starGeo = new THREE.BufferGeometry();
+    const starCount = 2000;
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount * 3; i++) {
+      starPositions[i] = (Math.random() - 0.5) * 300;
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.3 });
+    scene.add(new THREE.Points(starGeo, starMat));
+
+    // ─────────────────────────────────────────
+    // 조명
+    // ─────────────────────────────────────────
+    // 태양 자체가 빛을 발산 → PointLight
+    const sunLight = new THREE.PointLight(0xffffff, 300, 200);
+    scene.add(sunLight);
+
+    // 전체적인 기본 밝기
+    scene.add(new THREE.AmbientLight(0x222222));
+
+    // ─────────────────────────────────────────
+    // 공통 구체 지오메트리 (재사용)
+    // ─────────────────────────────────────────
+    const sphereGeo = new THREE.SphereGeometry(1, 32, 32);
+
+    // ─────────────────────────────────────────
+    // 씬 그래프 구성
+    // ─────────────────────────────────────────
+
+    // [루트] 태양계 전체를 담는 컨테이너
+    const solarSystem = new THREE.Object3D();
+    scene.add(solarSystem);
+
+    // ── 태양 ──────────────────────────────────
+    const sunMat = new THREE.MeshBasicMaterial({ color: 0xffdd00 }); // 조명 불필요
+    const sunMesh = new THREE.Mesh(sphereGeo, sunMat);
+    sunMesh.scale.set(3, 3, 3);
+    solarSystem.add(sunMesh);
+
+    // ── 지구 ──────────────────────────────────
+    // 공전 궤도용 빈 노드 (Object3D)
+    const earthOrbit = new THREE.Object3D();
+    earthOrbit.position.x = 15; // 태양으로부터 거리
+    solarSystem.add(earthOrbit);
+
+    const earthMat = new THREE.MeshPhongMaterial({ color: 0x2277ff, emissive: 0x112244 });
+    const earthMesh = new THREE.Mesh(sphereGeo, earthMat);
+    earthMesh.scale.set(1.2, 1.2, 1.2);
+    earthOrbit.add(earthMesh);
+
+    // ── 달 ────────────────────────────────────
+    const moonOrbit = new THREE.Object3D();
+    moonOrbit.position.x = 3; // 지구로부터 거리
+    earthOrbit.add(moonOrbit); // 달은 지구 궤도의 자식!
+
+    const moonMat = new THREE.MeshPhongMaterial({ color: 0xaaaaaa, emissive: 0x333333 });
+    const moonMesh = new THREE.Mesh(sphereGeo, moonMat);
+    moonMesh.scale.set(0.4, 0.4, 0.4);
+    moonOrbit.add(moonMesh);
+
+    // ── 화성 ──────────────────────────────────
+    const marsOrbit = new THREE.Object3D();
+    marsOrbit.position.x = 25;
+    solarSystem.add(marsOrbit);
+
+    const marsMat = new THREE.MeshPhongMaterial({ color: 0xff4422, emissive: 0x441100 });
+    const marsMesh = new THREE.Mesh(sphereGeo, marsMat);
+    marsMesh.scale.set(0.8, 0.8, 0.8);
+    marsOrbit.add(marsMesh);
+
+    // ── 궤도 링 시각화 (선) ───────────────────
+    function createOrbitRing(radius) {
+      const points = [];
+      for (let i = 0; i <= 128; i++) {
+        const angle = (i / 128) * Math.PI * 2;
+        points.push(new THREE.Vector3(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(points);
+      const mat = new THREE.LineBasicMaterial({ color: 0x334455, opacity: 0.5, transparent: true });
+      return new THREE.Line(geo, mat);
+    }
+
+    scene.add(createOrbitRing(15)); // 지구 궤도
+    scene.add(createOrbitRing(25)); // 화성 궤도
+
+    // ─────────────────────────────────────────
+    // 반응형 처리
+    // ─────────────────────────────────────────
+    function resizeRendererToDisplaySize(renderer) {
+      const canvas = renderer.domElement;
+      const pixelRatio = window.devicePixelRatio;
+      const width  = Math.floor(canvas.clientWidth  * pixelRatio);
+      const height = Math.floor(canvas.clientHeight * pixelRatio);
+      const needResize = canvas.width !== width || canvas.height !== height;
+      if (needResize) renderer.setSize(width, height, false);
+      return needResize;
+    }
+
+    // ─────────────────────────────────────────
+    // 애니메이션 루프
+    // ─────────────────────────────────────────
+    function animate(time) {
+      time *= 0.001;
+
+      if (resizeRendererToDisplaySize(renderer)) {
+        const canvas = renderer.domElement;
+        camera.aspect = canvas.clientWidth / canvas.clientHeight;
+        camera.updateProjectionMatrix();
+      }
+
+      // 자전 (각 천체 자체 회전)
+      sunMesh.rotation.y   = time * 0.3;
+      earthMesh.rotation.y = time * 1.0;
+      moonMesh.rotation.y  = time * 0.5;
+      marsMesh.rotation.y  = time * 0.8;
+
+      // 공전 (궤도 노드 회전 → 자식 전체가 공전)
+      solarSystem.rotation.y = time * 0.05;  // 태양계 전체 (매우 느리게)
+      earthOrbit.rotation.y  = time * 0.5;   // 지구 공전
+      moonOrbit.rotation.y   = time * 2.0;   // 달 공전 (빠름)
+      marsOrbit.rotation.y   = time * 0.3;   // 화성 공전 (느림)
+
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

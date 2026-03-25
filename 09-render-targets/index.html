@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>09. 렌더 타겟</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #111; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #info {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      color: #fff;
+      font-family: monospace;
+      font-size: 13px;
+      background: rgba(0,0,0,0.7);
+      padding: 14px 18px;
+      border-radius: 8px;
+      line-height: 2;
+      pointer-events: none;
+    }
+    #info h3 { color: #ffcc44; font-size: 14px; margin-bottom: 6px; }
+    .highlight { color: #44ffcc; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="info">
+    <h3>09. 렌더 타겟</h3>
+    <span class="highlight">오프스크린 씬</span> (작은 큐브) → 텍스처 캡처<br>
+    → <span class="highlight">메인 씬</span>의 큰 큐브 면에 적용<br>
+    <br>
+    렌더 순서:<br>
+    1. setRenderTarget(target) → offscreen 씬 렌더<br>
+    2. setRenderTarget(null) → main 씬 렌더
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const canvas = document.querySelector('#c');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, canvas });
+
+    // ─────────────────────────────────────────
+    // 메인 씬 & 카메라
+    // ─────────────────────────────────────────
+    const mainScene  = new THREE.Scene();
+    const mainCamera = new THREE.PerspectiveCamera(60, 2, 0.1, 100);
+    mainCamera.position.set(0, 3, 8);
+    mainScene.background = new THREE.Color(0x111122);
+
+    const controls = new OrbitControls(mainCamera, renderer.domElement);
+
+    mainScene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    const mainLight = new THREE.DirectionalLight(0xffffff, 2);
+    mainLight.position.set(5, 10, 5);
+    mainScene.add(mainLight);
+
+    // ─────────────────────────────────────────
+    // 오프스크린 씬 (렌더 타겟에 그려질 씬)
+    // ─────────────────────────────────────────
+    const offscreenScene  = new THREE.Scene();
+    const offscreenCamera = new THREE.PerspectiveCamera(75, 1, 0.1, 10);
+    offscreenCamera.position.z = 3;
+    offscreenScene.background = new THREE.Color(0x001133);
+
+    offscreenScene.add(new THREE.AmbientLight(0xffffff, 0.3));
+    const offLight = new THREE.DirectionalLight(0x88aaff, 3);
+    offLight.position.set(-1, 2, 4);
+    offscreenScene.add(offLight);
+
+    // 오프스크린에 작은 회전 큐브들 배치
+    const offGeo = new THREE.BoxGeometry(1, 1, 1);
+    const offMeshes = [
+      { color: 0xff4444, pos: [-1, 0, 0] },
+      { color: 0x44ff44, pos: [0, 1, 0] },
+      { color: 0x4444ff, pos: [1, 0, 0] },
+      { color: 0xffff44, pos: [0, -1, 0] },
+    ].map(({ color, pos }) => {
+      const mesh = new THREE.Mesh(offGeo, new THREE.MeshPhongMaterial({ color }));
+      mesh.position.set(...pos);
+      offscreenScene.add(mesh);
+      return mesh;
+    });
+
+    // 오프스크린 씬의 별들
+    const starGeo = new THREE.BufferGeometry();
+    const starPos = new Float32Array(300 * 3);
+    for (let i = 0; i < 300 * 3; i++) starPos[i] = (Math.random() - 0.5) * 10;
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    offscreenScene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.05 })));
+
+    // ─────────────────────────────────────────
+    // 렌더 타겟 생성
+    // ─────────────────────────────────────────
+    const renderTarget = new THREE.WebGLRenderTarget(512, 512, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
+
+    // ─────────────────────────────────────────
+    // 메인 씬: 렌더 타겟 텍스처를 사용하는 큐브
+    // ─────────────────────────────────────────
+    const mainGeo = new THREE.BoxGeometry(3, 3, 3);
+    const mainMat = new THREE.MeshPhongMaterial({
+      map: renderTarget.texture, // 렌더 타겟의 텍스처!
+    });
+    const mainCube = new THREE.Mesh(mainGeo, mainMat);
+    mainScene.add(mainCube);
+
+    // 주변 장식 구체들
+    const deco = [
+      { pos: [-4, 0, 0], color: 0xff6644 },
+      { pos: [4, 0, 0],  color: 0x44ff66 },
+      { pos: [0, 4, 0],  color: 0x6644ff },
+      { pos: [0, -4, 0], color: 0xffcc44 },
+    ];
+    deco.forEach(({ pos, color }) => {
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.7, 16, 16),
+        new THREE.MeshPhongMaterial({ color })
+      );
+      mesh.position.set(...pos);
+      mainScene.add(mesh);
+    });
+
+    // 바닥 그리드
+    mainScene.add(new THREE.GridHelper(20, 20, 0x334455, 0x223344));
+
+    // ─────────────────────────────────────────
+    // 반응형 처리
+    // ─────────────────────────────────────────
+    function resizeRendererToDisplaySize(renderer) {
+      const canvas = renderer.domElement;
+      const pixelRatio = window.devicePixelRatio;
+      const width  = Math.floor(canvas.clientWidth  * pixelRatio);
+      const height = Math.floor(canvas.clientHeight * pixelRatio);
+      const needResize = canvas.width !== width || canvas.height !== height;
+      if (needResize) renderer.setSize(width, height, false);
+      return needResize;
+    }
+
+    // ─────────────────────────────────────────
+    // 애니메이션
+    // ─────────────────────────────────────────
+    function animate(time) {
+      time *= 0.001;
+
+      if (resizeRendererToDisplaySize(renderer)) {
+        const canvas = renderer.domElement;
+        mainCamera.aspect = canvas.clientWidth / canvas.clientHeight;
+        mainCamera.updateProjectionMatrix();
+      }
+
+      // 오프스크린 씬 애니메이션
+      offMeshes.forEach((mesh, i) => {
+        mesh.rotation.x = time * (1 + i * 0.3);
+        mesh.rotation.y = time * (0.7 + i * 0.2);
+        mesh.position.x = Math.cos(time + i * Math.PI / 2) * 1.2;
+        mesh.position.y = Math.sin(time + i * Math.PI / 2) * 1.2;
+      });
+
+      // 메인 씬 큐브 회전
+      mainCube.rotation.y = time * 0.4;
+      mainCube.rotation.x = time * 0.25;
+
+      // ─────────────────────────────────────────
+      // 렌더 순서 (중요!)
+      // ─────────────────────────────────────────
+
+      // 1. 오프스크린 씬을 렌더 타겟에 렌더링
+      renderer.setRenderTarget(renderTarget);
+      renderer.render(offscreenScene, offscreenCamera);
+
+      // 2. 메인 씬을 화면(캔버스)에 렌더링
+      renderer.setRenderTarget(null);
+      renderer.render(mainScene, mainCamera);
+
+      controls.update();
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>07. 그림자 (Shadows)</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #111; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #ui {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      color: #fff;
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(0,0,0,0.7);
+      padding: 14px 18px;
+      border-radius: 8px;
+      line-height: 2.2;
+      min-width: 270px;
+    }
+    #ui h3 { color: #ffcc44; margin-bottom: 6px; font-size: 13px; }
+    label { display: block; color: #aaa; }
+    input[type=range] { width: 130px; vertical-align: middle; }
+    .val { color: #44ffcc; }
+    .toggle {
+      background: #333;
+      color: #fff;
+      border: 1px solid #555;
+      padding: 4px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-family: monospace;
+      font-size: 11px;
+    }
+    .toggle.on { background: #1a5c3a; border-color: #44cc88; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="ui">
+    <h3>그림자 설정</h3>
+
+    <label>
+      Shadow Map Size:
+      <select id="mapSize" style="background:#333;color:#fff;border:1px solid #555;padding:2px;">
+        <option value="256">256 (저품질)</option>
+        <option value="512">512</option>
+        <option value="1024" selected>1024 (기본)</option>
+        <option value="2048">2048 (고품질)</option>
+      </select>
+    </label>
+
+    <label>
+      Shadow Type:
+      <select id="shadowType" style="background:#333;color:#fff;border:1px solid #555;padding:2px;">
+        <option value="basic">BasicShadowMap</option>
+        <option value="pcf" selected>PCFShadowMap</option>
+        <option value="pcfsoft">PCFSoftShadowMap</option>
+      </select>
+    </label>
+
+    <label>
+      Bias: <span class="val" id="biasVal">-0.001</span><br>
+      <input type="range" id="biasSlider" min="-50" max="50" value="-1" />
+    </label>
+
+    <label>
+      Light X: <span class="val" id="lightXVal">5</span><br>
+      <input type="range" id="lightX" min="-20" max="20" value="5" />
+    </label>
+
+    <label>
+      Light Y: <span class="val" id="lightYVal">15</span><br>
+      <input type="range" id="lightY" min="1" max="30" value="15" />
+    </label>
+
+    <label>
+      Shadow Camera Size: <span class="val" id="camSizeVal">20</span><br>
+      <input type="range" id="camSize" min="5" max="50" value="20" />
+    </label>
+
+    <label style="margin-top: 4px;">
+      <button class="toggle on" id="toggleHelper">그림자 카메라 헬퍼 ON</button>
+    </label>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const canvas = document.querySelector('#c');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, canvas });
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+
+    const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 200);
+    camera.position.set(10, 15, 25);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 2, 0);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a1a2e);
+
+    // ─────────────────────────────────────────
+    // 조명
+    // ─────────────────────────────────────────
+    scene.add(new THREE.AmbientLight(0x444466, 0.5));
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 3);
+    dirLight.position.set(5, 15, 5);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    dirLight.shadow.camera.left   = -20;
+    dirLight.shadow.camera.right  =  20;
+    dirLight.shadow.camera.top    =  20;
+    dirLight.shadow.camera.bottom = -20;
+    dirLight.shadow.camera.near   = 0.5;
+    dirLight.shadow.camera.far    = 50;
+    dirLight.shadow.bias = -0.001;
+    scene.add(dirLight);
+    scene.add(dirLight.target);
+
+    // 그림자 카메라 헬퍼
+    let shadowHelper = new THREE.CameraHelper(dirLight.shadow.camera);
+    scene.add(shadowHelper);
+
+    // ─────────────────────────────────────────
+    // 씬 오브젝트
+    // ─────────────────────────────────────────
+
+    // 바닥
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40),
+      new THREE.MeshPhongMaterial({ color: 0x334455 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // 벽
+    const wallMat = new THREE.MeshPhongMaterial({ color: 0x445566 });
+    const wallBack = new THREE.Mesh(new THREE.PlaneGeometry(40, 15), wallMat);
+    wallBack.position.set(0, 7.5, -10);
+    wallBack.receiveShadow = true;
+    scene.add(wallBack);
+
+    // 메인 구체
+    const sphere = new THREE.Mesh(
+      new THREE.SphereGeometry(2, 32, 32),
+      new THREE.MeshPhongMaterial({ color: 0xff6644 })
+    );
+    sphere.position.set(0, 2, 0);
+    sphere.castShadow = true;
+    sphere.receiveShadow = true;
+    scene.add(sphere);
+
+    // 박스들
+    const boxes = [
+      { pos: [-5, 1, 2], size: [2, 2, 2], color: 0x4488ff },
+      { pos: [5, 1.5, 1], size: [2, 3, 2], color: 0x44ff88 },
+      { pos: [0, 0.75, -5], size: [3, 1.5, 3], color: 0xffcc44 },
+    ];
+
+    const boxMeshes = boxes.map(({ pos, size, color }) => {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(...size),
+        new THREE.MeshPhongMaterial({ color })
+      );
+      mesh.position.set(...pos);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      return mesh;
+    });
+
+    // ─────────────────────────────────────────
+    // UI 컨트롤
+    // ─────────────────────────────────────────
+
+    // Shadow Map Size
+    document.getElementById('mapSize').addEventListener('change', e => {
+      const size = Number(e.target.value);
+      dirLight.shadow.mapSize.set(size, size);
+      dirLight.shadow.map?.dispose();
+      dirLight.shadow.map = null;
+    });
+
+    // Shadow Type
+    const shadowTypes = {
+      basic:   THREE.BasicShadowMap,
+      pcf:     THREE.PCFShadowMap,
+      pcfsoft: THREE.PCFSoftShadowMap,
+    };
+    document.getElementById('shadowType').addEventListener('change', e => {
+      renderer.shadowMap.type = shadowTypes[e.target.value];
+      renderer.shadowMap.needsUpdate = true;
+    });
+
+    // Bias
+    document.getElementById('biasSlider').addEventListener('input', e => {
+      const val = Number(e.target.value) * 0.001;
+      dirLight.shadow.bias = val;
+      document.getElementById('biasVal').textContent = val.toFixed(3);
+    });
+
+    // Light Position
+    document.getElementById('lightX').addEventListener('input', e => {
+      dirLight.position.x = Number(e.target.value);
+      document.getElementById('lightXVal').textContent = e.target.value;
+      shadowHelper.update();
+    });
+    document.getElementById('lightY').addEventListener('input', e => {
+      dirLight.position.y = Number(e.target.value);
+      document.getElementById('lightYVal').textContent = e.target.value;
+      shadowHelper.update();
+    });
+
+    // Shadow Camera Size
+    document.getElementById('camSize').addEventListener('input', e => {
+      const s = Number(e.target.value);
+      dirLight.shadow.camera.left   = -s;
+      dirLight.shadow.camera.right  =  s;
+      dirLight.shadow.camera.top    =  s;
+      dirLight.shadow.camera.bottom = -s;
+      dirLight.shadow.camera.updateProjectionMatrix();
+      shadowHelper.update();
+      document.getElementById('camSizeVal').textContent = s;
+    });
+
+    // Helper Toggle
+    document.getElementById('toggleHelper').addEventListener('click', e => {
+      shadowHelper.visible = !shadowHelper.visible;
+      e.target.textContent = shadowHelper.visible
+        ? '그림자 카메라 헬퍼 ON'
+        : '그림자 카메라 헬퍼 OFF';
+      e.target.classList.toggle('on', shadowHelper.visible);
+    });
+
+    // ─────────────────────────────────────────
+    // 반응형 처리
+    // ─────────────────────────────────────────
+    function resizeRendererToDisplaySize(renderer) {
+      const canvas = renderer.domElement;
+      const pixelRatio = window.devicePixelRatio;
+      const width  = Math.floor(canvas.clientWidth  * pixelRatio);
+      const height = Math.floor(canvas.clientHeight * pixelRatio);
+      const needResize = canvas.width !== width || canvas.height !== height;
+      if (needResize) renderer.setSize(width, height, false);
+      return needResize;
+    }
+
+    // ─────────────────────────────────────────
+    // 애니메이션
+    // ─────────────────────────────────────────
+    function animate(time) {
+      time *= 0.001;
+
+      if (resizeRendererToDisplaySize(renderer)) {
+        const canvas = renderer.domElement;
+        camera.aspect = canvas.clientWidth / canvas.clientHeight;
+        camera.updateProjectionMatrix();
+      }
+
+      // 구체 위아래로 이동
+      sphere.position.y = 2 + Math.sin(time * 1.5) * 1.5;
+      sphere.rotation.y = time;
+
+      // 박스 회전
+      boxMeshes.forEach((mesh, i) => {
+        mesh.rotation.y = time * (0.3 + i * 0.2);
+      });
+
+      controls.update();
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

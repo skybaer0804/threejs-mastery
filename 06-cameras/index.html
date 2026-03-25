@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>06. 카메라</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #111; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #ui {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      color: #fff;
+      font-family: monospace;
+      font-size: 13px;
+      background: rgba(0,0,0,0.7);
+      padding: 14px 18px;
+      border-radius: 8px;
+      line-height: 2;
+    }
+    #ui h3 { color: #ffcc44; margin-bottom: 8px; }
+    .btn-group { display: flex; gap: 8px; margin: 6px 0; }
+    .btn {
+      padding: 6px 14px;
+      background: #333;
+      color: #fff;
+      border: 1px solid #555;
+      border-radius: 4px;
+      cursor: pointer;
+      font-family: monospace;
+      font-size: 12px;
+    }
+    .btn:hover { background: #555; }
+    .btn.active { background: #1a5c3a; border-color: #44cc88; }
+    label { display: block; font-size: 12px; color: #aaa; }
+    input[type=range] { width: 140px; }
+    #fov-val { color: #ffcc44; }
+
+    #info {
+      position: fixed;
+      bottom: 16px;
+      left: 16px;
+      color: #aaa;
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(0,0,0,0.65);
+      padding: 10px 14px;
+      border-radius: 8px;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="ui">
+    <h3>카메라 설정</h3>
+    <div class="btn-group">
+      <button class="btn active" id="btnPerspective">Perspective</button>
+      <button class="btn" id="btnOrthographic">Orthographic</button>
+    </div>
+    <label>
+      FOV (Perspective만): <span id="fov-val">75°</span><br>
+      <input type="range" id="fovSlider" min="20" max="120" value="75" />
+    </label>
+    <label style="margin-top: 8px;">
+      Zoom (Orthographic만): <span id="zoom-val">1.0</span><br>
+      <input type="range" id="zoomSlider" min="1" max="50" value="10" />
+    </label>
+    <div style="margin-top: 8px; font-size: 11px; color: #888;">
+      마우스 드래그: 회전<br>
+      스크롤: 줌<br>
+      우클릭 드래그: 이동
+    </div>
+  </div>
+
+  <div id="info" id="cameraInfo">카메라 타입: PerspectiveCamera</div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const canvas = document.querySelector('#c');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, canvas });
+    renderer.shadowMap.enabled = true;
+
+    // ─────────────────────────────────────────
+    // 두 카메라 생성
+    // ─────────────────────────────────────────
+    const perspCamera = new THREE.PerspectiveCamera(75, 2, 0.1, 100);
+    perspCamera.position.set(0, 15, 25);
+
+    const orthoCamera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 100);
+    orthoCamera.position.set(0, 15, 25);
+
+    let activeCamera = perspCamera;
+
+    // OrbitControls는 카메라 전환 시 재생성
+    let controls = new OrbitControls(perspCamera, renderer.domElement);
+    controls.target.set(0, 0, 0);
+
+    // ─────────────────────────────────────────
+    // 씬
+    // ─────────────────────────────────────────
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111122);
+    scene.fog = new THREE.Fog(0x111122, 50, 100);
+
+    // 조명
+    scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2);
+    dirLight.position.set(10, 20, 10);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    // 바닥
+    const floorGeo = new THREE.PlaneGeometry(40, 40, 10, 10);
+    const floorMat = new THREE.MeshPhongMaterial({ color: 0x334455 });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // 격자
+    scene.add(new THREE.GridHelper(40, 20, 0x445566, 0x334455));
+
+    // 오브젝트 배치 - 원근감 비교에 좋도록 깊이 방향으로 배치
+    const shapes = [
+      { geo: new THREE.BoxGeometry(2, 2, 2),     color: 0xff4444, pos: [0, 1, 0]   },
+      { geo: new THREE.SphereGeometry(1, 16, 16), color: 0x44ff44, pos: [5, 1, -5]  },
+      { geo: new THREE.ConeGeometry(1, 2, 16),    color: 0x4444ff, pos: [-5, 1, -5] },
+      { geo: new THREE.BoxGeometry(2, 2, 2),     color: 0xffff44, pos: [10, 1, -10] },
+      { geo: new THREE.SphereGeometry(1, 16, 16), color: 0xff44ff, pos: [-10, 1, -10] },
+      { geo: new THREE.CylinderGeometry(1, 1, 2, 16), color: 0x44ffff, pos: [0, 1, -15] },
+    ];
+
+    const meshes = shapes.map(({ geo, color, pos }) => {
+      const mat = new THREE.MeshPhongMaterial({ color });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(...pos);
+      mesh.castShadow = true;
+      scene.add(mesh);
+      return mesh;
+    });
+
+    // ─────────────────────────────────────────
+    // 카메라 전환
+    // ─────────────────────────────────────────
+    function switchCamera(type) {
+      if (type === 'perspective') {
+        activeCamera = perspCamera;
+        document.getElementById('btnPerspective').classList.add('active');
+        document.getElementById('btnOrthographic').classList.remove('active');
+        document.getElementById('info').textContent = '카메라: PerspectiveCamera - 원근감 O, 멀수록 작게 보임';
+      } else {
+        activeCamera = orthoCamera;
+        document.getElementById('btnPerspective').classList.remove('active');
+        document.getElementById('btnOrthographic').classList.add('active');
+        document.getElementById('info').textContent = '카메라: OrthographicCamera - 원근감 X, 거리 무관 동일 크기';
+        updateOrthoCamera();
+      }
+
+      // OrbitControls 재생성
+      controls.dispose();
+      controls = new OrbitControls(activeCamera, renderer.domElement);
+      controls.target.set(0, 0, 0);
+      controls.update();
+    }
+
+    document.getElementById('btnPerspective').addEventListener('click', () => switchCamera('perspective'));
+    document.getElementById('btnOrthographic').addEventListener('click', () => switchCamera('orthographic'));
+
+    // FOV 슬라이더
+    document.getElementById('fovSlider').addEventListener('input', e => {
+      perspCamera.fov = Number(e.target.value);
+      perspCamera.updateProjectionMatrix();
+      document.getElementById('fov-val').textContent = `${e.target.value}°`;
+    });
+
+    // Zoom 슬라이더
+    document.getElementById('zoomSlider').addEventListener('input', e => {
+      const zoom = Number(e.target.value);
+      orthoCamera.zoom = zoom;
+      orthoCamera.updateProjectionMatrix();
+      document.getElementById('zoom-val').textContent = zoom.toFixed(1);
+    });
+
+    // ─────────────────────────────────────────
+    // 반응형 처리
+    // ─────────────────────────────────────────
+    function updateOrthoCamera() {
+      const canvas = renderer.domElement;
+      const aspect = canvas.clientWidth / canvas.clientHeight;
+      const h = 15;
+      orthoCamera.left   = -h * aspect;
+      orthoCamera.right  =  h * aspect;
+      orthoCamera.top    =  h;
+      orthoCamera.bottom = -h;
+      orthoCamera.updateProjectionMatrix();
+    }
+
+    function resizeRendererToDisplaySize(renderer) {
+      const canvas = renderer.domElement;
+      const pixelRatio = window.devicePixelRatio;
+      const width  = Math.floor(canvas.clientWidth  * pixelRatio);
+      const height = Math.floor(canvas.clientHeight * pixelRatio);
+      const needResize = canvas.width !== width || canvas.height !== height;
+      if (needResize) renderer.setSize(width, height, false);
+      return needResize;
+    }
+
+    // ─────────────────────────────────────────
+    // 애니메이션
+    // ─────────────────────────────────────────
+    function animate(time) {
+      time *= 0.001;
+
+      if (resizeRendererToDisplaySize(renderer)) {
+        const canvas = renderer.domElement;
+        perspCamera.aspect = canvas.clientWidth / canvas.clientHeight;
+        perspCamera.updateProjectionMatrix();
+        updateOrthoCamera();
+      }
+
+      meshes.forEach((mesh, i) => {
+        mesh.rotation.y = time * (0.3 + i * 0.1);
+      });
+
+      controls.update();
+      renderer.render(scene, activeCamera);
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

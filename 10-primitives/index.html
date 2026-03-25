@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>10. 기본 도형 (Primitives)</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #111; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #labels { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+    .label {
+      position: absolute;
+      color: #fff;
+      font-family: monospace;
+      font-size: 11px;
+      background: rgba(0,0,0,0.6);
+      padding: 3px 7px;
+      border-radius: 4px;
+      transform: translate(-50%, -50%);
+      white-space: nowrap;
+    }
+
+    #ui {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      color: #fff;
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(0,0,0,0.7);
+      padding: 12px 16px;
+      border-radius: 8px;
+      line-height: 2;
+    }
+    #ui h3 { color: #ffcc44; font-size: 13px; margin-bottom: 4px; }
+    .btn {
+      background: #333;
+      color: #fff;
+      border: 1px solid #555;
+      padding: 4px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-family: monospace;
+      font-size: 11px;
+      margin: 2px;
+    }
+    .btn.active { background: #1a5c3a; border-color: #44cc88; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="labels"></div>
+
+  <div id="ui">
+    <h3>10. 기본 도형</h3>
+    <button class="btn active" id="btnSolid">솔리드</button>
+    <button class="btn" id="btnWire">와이어프레임</button>
+    <br>
+    <span style="color:#aaa; font-size: 11px;">마우스로 회전/줌</span>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const canvas = document.querySelector('#c');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, canvas });
+
+    const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 200);
+    camera.position.set(0, 10, 40);
+    camera.lookAt(0, 0, 0);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111122);
+
+    // 조명
+    scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2);
+    dirLight.position.set(10, 20, 10);
+    scene.add(dirLight);
+    const dirLight2 = new THREE.DirectionalLight(0x4488ff, 1);
+    dirLight2.position.set(-10, -5, -5);
+    scene.add(dirLight2);
+
+    // ─────────────────────────────────────────
+    // 도형 정의
+    // ─────────────────────────────────────────
+    const geometries = [
+      { name: 'BoxGeometry',          geo: new THREE.BoxGeometry(1.5, 1.5, 1.5) },
+      { name: 'SphereGeometry',       geo: new THREE.SphereGeometry(1, 32, 16) },
+      { name: 'CylinderGeometry',     geo: new THREE.CylinderGeometry(0.7, 0.7, 2, 16) },
+      { name: 'ConeGeometry',         geo: new THREE.ConeGeometry(1, 2, 16) },
+      { name: 'TorusGeometry',        geo: new THREE.TorusGeometry(0.8, 0.3, 16, 32) },
+      { name: 'TorusKnotGeometry',    geo: new THREE.TorusKnotGeometry(0.7, 0.2, 64, 8) },
+      { name: 'PlaneGeometry',        geo: new THREE.PlaneGeometry(2, 2, 4, 4) },
+      { name: 'CircleGeometry',       geo: new THREE.CircleGeometry(1, 32) },
+      { name: 'RingGeometry',         geo: new THREE.RingGeometry(0.5, 1, 32) },
+      { name: 'DodecahedronGeometry', geo: new THREE.DodecahedronGeometry(1) },
+      { name: 'IcosahedronGeometry',  geo: new THREE.IcosahedronGeometry(1) },
+      { name: 'OctahedronGeometry',   geo: new THREE.OctahedronGeometry(1) },
+      { name: 'TetrahedronGeometry',  geo: new THREE.TetrahedronGeometry(1) },
+      {
+        name: 'LatheGeometry\n(회전체)',
+        geo: new THREE.LatheGeometry([
+          new THREE.Vector2(0, 0),
+          new THREE.Vector2(0.5, 0.3),
+          new THREE.Vector2(0.8, 0.8),
+          new THREE.Vector2(0.6, 1.5),
+          new THREE.Vector2(0.7, 2),
+          new THREE.Vector2(0.3, 2.3),
+          new THREE.Vector2(0, 2.5),
+        ], 20),
+      },
+      {
+        name: 'TubeGeometry\n(튜브)',
+        geo: new THREE.TubeGeometry(
+          new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-1, 0, 0),
+            new THREE.Vector3(-0.5, 1, 0),
+            new THREE.Vector3(0.5, -1, 0),
+            new THREE.Vector3(1, 0, 0),
+          ]),
+          20, 0.2, 8, false
+        ),
+      },
+    ];
+
+    // ─────────────────────────────────────────
+    // 메시 배치 (격자 형태)
+    // ─────────────────────────────────────────
+    const cols = 5;
+    const spacing = 5;
+    const labelsContainer = document.querySelector('#labels');
+    const meshes = [];
+    const materials = [];
+
+    geometries.forEach(({ name, geo }, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = (col - Math.floor(cols / 2)) * spacing;
+      const y = -row * spacing + 4;
+
+      const mat = new THREE.MeshPhongMaterial({
+        color: new THREE.Color().setHSL(i / geometries.length, 0.7, 0.5),
+        side: THREE.DoubleSide,
+      });
+      materials.push(mat);
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, 0);
+      scene.add(mesh);
+      meshes.push(mesh);
+
+      // 레이블
+      const label = document.createElement('div');
+      label.className = 'label';
+      label.textContent = name;
+      labelsContainer.appendChild(label);
+      mesh.userData.label = label;
+    });
+
+    // ─────────────────────────────────────────
+    // 와이어프레임 토글
+    // ─────────────────────────────────────────
+    let wireframe = false;
+
+    document.getElementById('btnSolid').addEventListener('click', () => {
+      wireframe = false;
+      materials.forEach(m => m.wireframe = false);
+      document.getElementById('btnSolid').classList.add('active');
+      document.getElementById('btnWire').classList.remove('active');
+    });
+
+    document.getElementById('btnWire').addEventListener('click', () => {
+      wireframe = true;
+      materials.forEach(m => m.wireframe = true);
+      document.getElementById('btnSolid').classList.remove('active');
+      document.getElementById('btnWire').classList.add('active');
+    });
+
+    // ─────────────────────────────────────────
+    // 레이블 위치 업데이트
+    // ─────────────────────────────────────────
+    const tempV = new THREE.Vector3();
+
+    function updateLabels() {
+      const canvas = renderer.domElement;
+      meshes.forEach(mesh => {
+        tempV.copy(mesh.position);
+        tempV.y -= 1.8;
+        tempV.project(camera);
+
+        const x = (tempV.x *  0.5 + 0.5) * canvas.clientWidth;
+        const y = (tempV.y * -0.5 + 0.5) * canvas.clientHeight;
+
+        // 카메라 뒤에 있으면 숨김
+        const visible = tempV.z < 1;
+        mesh.userData.label.style.display = visible ? 'block' : 'none';
+        mesh.userData.label.style.left = `${x}px`;
+        mesh.userData.label.style.top  = `${y}px`;
+      });
+    }
+
+    // ─────────────────────────────────────────
+    // 반응형 처리
+    // ─────────────────────────────────────────
+    function resizeRendererToDisplaySize(renderer) {
+      const canvas = renderer.domElement;
+      const pixelRatio = window.devicePixelRatio;
+      const width  = Math.floor(canvas.clientWidth  * pixelRatio);
+      const height = Math.floor(canvas.clientHeight * pixelRatio);
+      const needResize = canvas.width !== width || canvas.height !== height;
+      if (needResize) renderer.setSize(width, height, false);
+      return needResize;
+    }
+
+    // ─────────────────────────────────────────
+    // 애니메이션
+    // ─────────────────────────────────────────
+    function animate(time) {
+      time *= 0.001;
+
+      if (resizeRendererToDisplaySize(renderer)) {
+        const canvas = renderer.domElement;
+        camera.aspect = canvas.clientWidth / canvas.clientHeight;
+        camera.updateProjectionMatrix();
+      }
+
+      meshes.forEach((mesh, i) => {
+        mesh.rotation.y = time * 0.3 + i * 0.1;
+        mesh.rotation.x = time * 0.15;
+      });
+
+      updateLabels();
+      controls.update();
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

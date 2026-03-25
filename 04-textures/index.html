@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04. 텍스처</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #222; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #info {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      color: #fff;
+      font-family: monospace;
+      font-size: 13px;
+      background: rgba(0,0,0,0.65);
+      padding: 12px 16px;
+      border-radius: 8px;
+      line-height: 2;
+      pointer-events: none;
+    }
+    #controls {
+      position: fixed;
+      bottom: 16px;
+      left: 16px;
+      color: #fff;
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(0,0,0,0.65);
+      padding: 12px 16px;
+      border-radius: 8px;
+      line-height: 2;
+    }
+    label { cursor: pointer; display: block; }
+    select, input { background: #333; color: #fff; border: 1px solid #555; padding: 2px 6px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="info">
+    <strong>04. 텍스처</strong><br>
+    절차적으로 생성된 체커보드 텍스처<br>
+    · 캔버스로 동적 텍스처 생성<br>
+    · 래핑 / 필터 / 반복 설정
+  </div>
+
+  <div id="controls">
+    <label>
+      wrapS/T:
+      <select id="wrapMode">
+        <option value="repeat">RepeatWrapping</option>
+        <option value="clamp">ClampToEdge</option>
+        <option value="mirror">MirroredRepeat</option>
+      </select>
+    </label>
+    <label>
+      magFilter:
+      <select id="magFilter">
+        <option value="linear">LinearFilter</option>
+        <option value="nearest">NearestFilter</option>
+      </select>
+    </label>
+    <label>
+      Repeat U:
+      <input type="range" id="repeatU" min="1" max="8" value="4" step="1" />
+      <span id="repeatUVal">4</span>
+    </label>
+    <label>
+      Repeat V:
+      <input type="range" id="repeatV" min="1" max="8" value="4" step="1" />
+      <span id="repeatVVal">4</span>
+    </label>
+    <label>
+      Rotation:
+      <input type="range" id="rotation" min="0" max="360" value="0" step="1" />
+      <span id="rotationVal">0°</span>
+    </label>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    const canvas = document.querySelector('#c');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, canvas });
+
+    const camera = new THREE.PerspectiveCamera(50, 2, 0.1, 100);
+    camera.position.set(0, 3, 8);
+    camera.lookAt(0, 0, 0);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x222222);
+
+    // ─────────────────────────────────────────
+    // 조명
+    // ─────────────────────────────────────────
+    scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2);
+    dirLight.position.set(5, 5, 5);
+    scene.add(dirLight);
+
+    // ─────────────────────────────────────────
+    // 캔버스로 절차적 텍스처 생성
+    // ─────────────────────────────────────────
+    function makeCheckerTexture(size = 256, cellSize = 32) {
+      const ctx = Object.assign(document.createElement('canvas'), {
+        width: size, height: size,
+      }).getContext('2d');
+
+      for (let y = 0; y < size; y += cellSize) {
+        for (let x = 0; x < size; x += cellSize) {
+          const isLight = ((x / cellSize) + (y / cellSize)) % 2 === 0;
+          ctx.fillStyle = isLight ? '#aaccff' : '#224488';
+          ctx.fillRect(x, y, cellSize, cellSize);
+        }
+      }
+
+      // 중앙에 UV 좌표 표시
+      ctx.fillStyle = '#ffcc00';
+      ctx.font = `bold ${size / 8}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('UV(0,0)', size * 0.15, size * 0.85);
+      ctx.fillText('UV(1,1)', size * 0.85, size * 0.15);
+
+      const texture = new THREE.CanvasTexture(ctx.canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      return texture;
+    }
+
+    const texture = makeCheckerTexture(256, 32);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(4, 4);
+
+    // ─────────────────────────────────────────
+    // 큐브 (텍스처 매핑)
+    // ─────────────────────────────────────────
+    const cubeGeo = new THREE.BoxGeometry(3, 3, 3);
+    const cubeMat = new THREE.MeshPhongMaterial({ map: texture });
+    const cube = new THREE.Mesh(cubeGeo, cubeMat);
+    cube.position.x = -2.2;
+    scene.add(cube);
+
+    // ─────────────────────────────────────────
+    // 평면 (바닥)
+    // ─────────────────────────────────────────
+    const planeTexture = makeCheckerTexture(256, 64);
+    planeTexture.wrapS = THREE.RepeatWrapping;
+    planeTexture.wrapT = THREE.RepeatWrapping;
+    planeTexture.repeat.set(4, 4);
+
+    const planeGeo = new THREE.PlaneGeometry(10, 10);
+    const planeMat = new THREE.MeshPhongMaterial({ map: planeTexture });
+    const plane = new THREE.Mesh(planeGeo, planeMat);
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.y = -1.6;
+    scene.add(plane);
+
+    // ─────────────────────────────────────────
+    // 구체 (NearestFilter 비교)
+    // ─────────────────────────────────────────
+    const nearestTexture = makeCheckerTexture(64, 8); // 작은 해상도로 필터 효과 부각
+    nearestTexture.magFilter = THREE.NearestFilter;
+    nearestTexture.wrapS = nearestTexture.wrapT = THREE.RepeatWrapping;
+    nearestTexture.repeat.set(4, 4);
+
+    const sphereGeo = new THREE.SphereGeometry(1.5, 32, 32);
+    const sphereMat = new THREE.MeshPhongMaterial({ map: nearestTexture });
+    const sphere = new THREE.Mesh(sphereGeo, sphereMat);
+    sphere.position.x = 2.2;
+    scene.add(sphere);
+
+    // ─────────────────────────────────────────
+    // UI 컨트롤
+    // ─────────────────────────────────────────
+    const wrapModes = {
+      repeat: THREE.RepeatWrapping,
+      clamp:  THREE.ClampToEdgeWrapping,
+      mirror: THREE.MirroredRepeatWrapping,
+    };
+    const magFilters = {
+      linear:  THREE.LinearFilter,
+      nearest: THREE.NearestFilter,
+    };
+
+    document.getElementById('wrapMode').addEventListener('change', e => {
+      const mode = wrapModes[e.target.value];
+      texture.wrapS = texture.wrapT = mode;
+      texture.needsUpdate = true;
+    });
+
+    document.getElementById('magFilter').addEventListener('change', e => {
+      texture.magFilter = magFilters[e.target.value];
+      texture.needsUpdate = true;
+    });
+
+    document.getElementById('repeatU').addEventListener('input', e => {
+      texture.repeat.x = Number(e.target.value);
+      document.getElementById('repeatUVal').textContent = e.target.value;
+    });
+
+    document.getElementById('repeatV').addEventListener('input', e => {
+      texture.repeat.y = Number(e.target.value);
+      document.getElementById('repeatVVal').textContent = e.target.value;
+    });
+
+    document.getElementById('rotation').addEventListener('input', e => {
+      const deg = Number(e.target.value);
+      texture.rotation = THREE.MathUtils.degToRad(deg);
+      texture.center.set(0.5, 0.5);
+      document.getElementById('rotationVal').textContent = `${deg}°`;
+    });
+
+    // ─────────────────────────────────────────
+    // 반응형 처리
+    // ─────────────────────────────────────────
+    function resizeRendererToDisplaySize(renderer) {
+      const canvas = renderer.domElement;
+      const pixelRatio = window.devicePixelRatio;
+      const width  = Math.floor(canvas.clientWidth  * pixelRatio);
+      const height = Math.floor(canvas.clientHeight * pixelRatio);
+      const needResize = canvas.width !== width || canvas.height !== height;
+      if (needResize) renderer.setSize(width, height, false);
+      return needResize;
+    }
+
+    // ─────────────────────────────────────────
+    // 애니메이션
+    // ─────────────────────────────────────────
+    function animate(time) {
+      time *= 0.001;
+
+      if (resizeRendererToDisplaySize(renderer)) {
+        const canvas = renderer.domElement;
+        camera.aspect = canvas.clientWidth / canvas.clientHeight;
+        camera.updateProjectionMatrix();
+      }
+
+      cube.rotation.y   = time * 0.4;
+      cube.rotation.x   = time * 0.2;
+      sphere.rotation.y = time * 0.6;
+
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

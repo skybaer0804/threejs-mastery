@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>12. 솔루션 - 마우스 피킹 (Raycasting)</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #111; }
+    canvas { display: block; width: 100%; height: 100%; cursor: auto; }
+
+    #info {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      color: #fff;
+      font-family: monospace;
+      font-size: 13px;
+      background: rgba(0,0,0,0.7);
+      padding: 14px 18px;
+      border-radius: 8px;
+      line-height: 2;
+      pointer-events: none;
+    }
+    #info h3 { color: #ffcc44; font-size: 14px; margin-bottom: 4px; }
+
+    #picked {
+      position: fixed;
+      bottom: 16px;
+      left: 16px;
+      right: 16px;
+      color: #fff;
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(0,0,0,0.75);
+      padding: 10px 14px;
+      border-radius: 8px;
+      pointer-events: none;
+      min-height: 48px;
+    }
+    #picked .label { color: #ffcc44; }
+    #picked .value { color: #44ffcc; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="info">
+    <h3>12. 마우스 피킹 (Raycasting)</h3>
+    마우스를 올려 오브젝트 강조<br>
+    클릭으로 선택 (색상 변경)<br>
+    <br>
+    · OrbitControls로 뷰 조작<br>
+    · Raycaster로 교차 감지
+  </div>
+
+  <div id="picked">
+    <span class="label">선택: </span><span id="selectedName">없음</span><br>
+    <span class="label">위치: </span><span id="selectedPos">-</span>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const canvas = document.querySelector('#c');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, canvas });
+    renderer.shadowMap.enabled = true;
+
+    const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 100);
+    camera.position.set(0, 12, 20);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.target.set(0, 2, 0);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a1a2e);
+
+    // ─────────────────────────────────────────
+    // 조명
+    // ─────────────────────────────────────────
+    scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2);
+    dirLight.position.set(10, 20, 10);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    scene.add(dirLight);
+
+    // ─────────────────────────────────────────
+    // 씬 구성
+    // ─────────────────────────────────────────
+
+    // 바닥
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(30, 30),
+      new THREE.MeshPhongMaterial({ color: 0x334455 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // 선택 가능한 오브젝트들
+    const pickableObjects = [];
+
+    const objectDefs = [
+      { geo: new THREE.BoxGeometry(2, 2, 2),      name: 'BoxGeometry',       pos: [-6, 1, 0],   color: 0x4488ff },
+      { geo: new THREE.SphereGeometry(1.2, 32, 32), name: 'SphereGeometry',  pos: [-2, 1.2, 0], color: 0xff4488 },
+      { geo: new THREE.ConeGeometry(1, 2.5, 16),  name: 'ConeGeometry',      pos: [2, 1.25, 0], color: 0x44ff88 },
+      { geo: new THREE.TorusGeometry(1, 0.4, 16, 32), name: 'TorusGeometry', pos: [6, 1.5, 0],  color: 0xffcc44 },
+      { geo: new THREE.CylinderGeometry(0.8, 1.2, 2.5, 16), name: 'CylinderGeometry', pos: [0, 1.25, -6], color: 0xcc44ff },
+      { geo: new THREE.DodecahedronGeometry(1.2), name: 'DodecahedronGeometry', pos: [-4, 1.2, -6], color: 0xff8844 },
+      { geo: new THREE.TorusKnotGeometry(0.8, 0.25, 64, 8), name: 'TorusKnotGeometry', pos: [4, 1.5, -6], color: 0x44ccff },
+    ];
+
+    objectDefs.forEach(({ geo, name, pos, color }) => {
+      const mat = new THREE.MeshPhongMaterial({ color });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(...pos);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.name = name;
+      mesh.userData.originalColor = new THREE.Color(color);
+      scene.add(mesh);
+      pickableObjects.push(mesh);
+    });
+
+    // ─────────────────────────────────────────
+    // Raycaster 설정
+    // ─────────────────────────────────────────
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+
+    let hoveredObject  = null;
+    let selectedObject = null;
+
+    // 마우스 좌표 → 정규화 좌표
+    function getMouseNDC(event) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      mouse.x = ((event.clientX - rect.left) / rect.width)  * 2 - 1;
+      mouse.y = -((event.clientY - rect.top)  / rect.height) * 2 + 1;
+    }
+
+    // 호버
+    canvas.addEventListener('mousemove', (event) => {
+      getMouseNDC(event);
+      raycaster.setFromCamera(mouse, camera);
+
+      const intersects = raycaster.intersectObjects(pickableObjects);
+
+      // 이전 호버 해제 (선택된 것 제외)
+      if (hoveredObject && hoveredObject !== selectedObject) {
+        hoveredObject.material.emissive.set(0x000000);
+        hoveredObject.material.color.copy(hoveredObject.userData.originalColor);
+      }
+      hoveredObject = null;
+
+      if (intersects.length > 0) {
+        const obj = intersects[0].object;
+        if (obj !== selectedObject) {
+          hoveredObject = obj;
+          obj.material.emissive.set(0x223322);
+          obj.material.color.set(0xffffff);
+        }
+        canvas.style.cursor = 'pointer';
+      } else {
+        canvas.style.cursor = 'auto';
+      }
+    });
+
+    // 클릭 (선택)
+    canvas.addEventListener('click', (event) => {
+      getMouseNDC(event);
+      raycaster.setFromCamera(mouse, camera);
+
+      const intersects = raycaster.intersectObjects(pickableObjects);
+
+      // 이전 선택 해제
+      if (selectedObject) {
+        selectedObject.material.emissive.set(0x000000);
+        selectedObject.material.color.copy(selectedObject.userData.originalColor);
+        selectedObject = null;
+      }
+
+      if (intersects.length > 0) {
+        const hit = intersects[0];
+        selectedObject = hit.object;
+
+        // 선택 강조 (노란 테두리 느낌)
+        selectedObject.material.emissive.set(0x444400);
+        selectedObject.material.color.set(0xffee44);
+
+        // 정보 표시
+        const pos = hit.point;
+        document.getElementById('selectedName').textContent = selectedObject.name;
+        document.getElementById('selectedPos').innerHTML =
+          `<span class="value">(${pos.x.toFixed(2)}, ${pos.y.toFixed(2)}, ${pos.z.toFixed(2)})</span>`;
+      } else {
+        document.getElementById('selectedName').textContent = '없음';
+        document.getElementById('selectedPos').textContent = '-';
+      }
+    });
+
+    // ─────────────────────────────────────────
+    // 반응형 처리
+    // ─────────────────────────────────────────
+    function resizeRendererToDisplaySize(renderer) {
+      const canvas = renderer.domElement;
+      const pixelRatio = window.devicePixelRatio;
+      const width  = Math.floor(canvas.clientWidth  * pixelRatio);
+      const height = Math.floor(canvas.clientHeight * pixelRatio);
+      const needResize = canvas.width !== width || canvas.height !== height;
+      if (needResize) renderer.setSize(width, height, false);
+      return needResize;
+    }
+
+    // ─────────────────────────────────────────
+    // 애니메이션
+    // ─────────────────────────────────────────
+    function animate(time) {
+      time *= 0.001;
+
+      if (resizeRendererToDisplaySize(renderer)) {
+        const canvas = renderer.domElement;
+        camera.aspect = canvas.clientWidth / canvas.clientHeight;
+        camera.updateProjectionMatrix();
+      }
+
+      // 선택되지 않은 오브젝트 천천히 회전
+      pickableObjects.forEach((obj, i) => {
+        if (obj !== selectedObject) {
+          obj.rotation.y = time * (0.3 + i * 0.05);
+        }
+      });
+
+      controls.update();
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03. 머티리얼 비교</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #111; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #labels {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+    }
+    .label {
+      position: absolute;
+      color: #fff;
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(0,0,0,0.6);
+      padding: 4px 8px;
+      border-radius: 4px;
+      transform: translate(-50%, -50%);
+      white-space: nowrap;
+    }
+    #info {
+      position: fixed;
+      bottom: 16px;
+      left: 16px;
+      color: #aaa;
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(0,0,0,0.6);
+      padding: 10px 14px;
+      border-radius: 8px;
+      line-height: 1.8;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="labels"></div>
+
+  <div id="info">
+    <strong>03. 머티리얼 비교</strong><br>
+    MeshBasicMaterial    - 조명 없음<br>
+    MeshLambertMaterial  - 버텍스 조명<br>
+    MeshPhongMaterial    - 픽셀 조명 + 정반사<br>
+    MeshToonMaterial     - 만화 스타일<br>
+    MeshStandardMaterial - PBR (roughness/metalness)<br>
+    MeshNormalMaterial   - 법선 벡터 시각화
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    const canvas = document.querySelector('#c');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, canvas });
+    renderer.setPixelRatio(window.devicePixelRatio);
+
+    const fov = 60;
+    const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+    camera.position.set(0, 0, 18);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111111);
+
+    // ─────────────────────────────────────────
+    // 조명
+    // ─────────────────────────────────────────
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.3);
+    scene.add(ambientLight);
+
+    const dirLight1 = new THREE.DirectionalLight(0xffffff, 2);
+    dirLight1.position.set(5, 5, 5);
+    scene.add(dirLight1);
+
+    const dirLight2 = new THREE.DirectionalLight(0x8888ff, 1);
+    dirLight2.position.set(-5, -3, 2);
+    scene.add(dirLight2);
+
+    // ─────────────────────────────────────────
+    // 공통 지오메트리
+    // ─────────────────────────────────────────
+    const geo = new THREE.SphereGeometry(1.5, 32, 32);
+
+    // ─────────────────────────────────────────
+    // 머티리얼 정의
+    // ─────────────────────────────────────────
+    const materials = [
+      {
+        name: 'MeshBasicMaterial\n(조명 무시)',
+        mat: new THREE.MeshBasicMaterial({ color: 0x44aa88 }),
+      },
+      {
+        name: 'MeshLambertMaterial\n(버텍스 조명)',
+        mat: new THREE.MeshLambertMaterial({ color: 0x44aa88 }),
+      },
+      {
+        name: 'MeshPhongMaterial\n(픽셀 조명+반사)',
+        mat: new THREE.MeshPhongMaterial({
+          color: 0x44aa88,
+          specular: 0xffffff,
+          shininess: 100,
+        }),
+      },
+      {
+        name: 'MeshToonMaterial\n(만화 스타일)',
+        mat: new THREE.MeshToonMaterial({ color: 0x44aa88 }),
+      },
+      {
+        name: 'MeshStandardMaterial\n(PBR, metalness=0.8)',
+        mat: new THREE.MeshStandardMaterial({
+          color: 0x44aa88,
+          roughness: 0.2,
+          metalness: 0.8,
+        }),
+      },
+      {
+        name: 'MeshNormalMaterial\n(법선 벡터)',
+        mat: new THREE.MeshNormalMaterial(),
+      },
+    ];
+
+    // ─────────────────────────────────────────
+    // 메시 배치 (2열 × 3행)
+    // ─────────────────────────────────────────
+    const cols = 3;
+    const spacing = 5;
+    const labelsContainer = document.querySelector('#labels');
+    const meshes = [];
+
+    materials.forEach(({ name, mat }, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = (col - 1) * spacing;
+      const y = (0.5 - row) * spacing;
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, 0);
+      scene.add(mesh);
+      meshes.push(mesh);
+
+      // HTML 레이블
+      const label = document.createElement('div');
+      label.className = 'label';
+      label.textContent = name;
+      labelsContainer.appendChild(label);
+      mesh.userData.label = label;
+    });
+
+    // ─────────────────────────────────────────
+    // 반응형 처리
+    // ─────────────────────────────────────────
+    function resizeRendererToDisplaySize(renderer) {
+      const canvas = renderer.domElement;
+      const pixelRatio = window.devicePixelRatio;
+      const width  = Math.floor(canvas.clientWidth  * pixelRatio);
+      const height = Math.floor(canvas.clientHeight * pixelRatio);
+      const needResize = canvas.width !== width || canvas.height !== height;
+      if (needResize) renderer.setSize(width, height, false);
+      return needResize;
+    }
+
+    // ─────────────────────────────────────────
+    // 레이블 위치 업데이트 (3D → 2D 투영)
+    // ─────────────────────────────────────────
+    const tempV = new THREE.Vector3();
+
+    function updateLabels() {
+      const canvas = renderer.domElement;
+      meshes.forEach(mesh => {
+        tempV.copy(mesh.position);
+        tempV.y -= 2.2;
+        tempV.project(camera);
+
+        const x = (tempV.x *  0.5 + 0.5) * canvas.clientWidth;
+        const y = (tempV.y * -0.5 + 0.5) * canvas.clientHeight;
+
+        mesh.userData.label.style.left = `${x}px`;
+        mesh.userData.label.style.top  = `${y}px`;
+      });
+    }
+
+    // ─────────────────────────────────────────
+    // 애니메이션
+    // ─────────────────────────────────────────
+    function animate(time) {
+      time *= 0.001;
+
+      if (resizeRendererToDisplaySize(renderer)) {
+        const canvas = renderer.domElement;
+        camera.aspect = canvas.clientWidth / canvas.clientHeight;
+        camera.updateProjectionMatrix();
+      }
+
+      meshes.forEach((mesh, i) => {
+        mesh.rotation.y = time * 0.4 + i * 0.3;
+        mesh.rotation.x = time * 0.2;
+      });
+
+      updateLabels();
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

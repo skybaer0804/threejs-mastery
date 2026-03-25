@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>11. 최적화 - InstancedMesh</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #111; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #ui {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      color: #fff;
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(0,0,0,0.75);
+      padding: 14px 18px;
+      border-radius: 8px;
+      line-height: 2;
+      min-width: 280px;
+    }
+    #ui h3 { color: #ffcc44; font-size: 13px; margin-bottom: 6px; }
+    .btn-group { display: flex; gap: 8px; margin: 6px 0; }
+    .btn {
+      flex: 1;
+      padding: 6px 0;
+      background: #333;
+      color: #fff;
+      border: 1px solid #555;
+      border-radius: 4px;
+      cursor: pointer;
+      font-family: monospace;
+      font-size: 12px;
+    }
+    .btn.active { background: #1a5c3a; border-color: #44cc88; }
+    .stat { color: #44ffcc; }
+    .bad  { color: #ff6644; }
+    .good { color: #44ff88; }
+
+    label { display: block; color: #aaa; font-size: 11px; }
+    input[type=range] { width: 160px; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="ui">
+    <h3>11. 최적화 - InstancedMesh</h3>
+
+    <div class="btn-group">
+      <button class="btn active" id="btnNormal">일반 Mesh</button>
+      <button class="btn" id="btnInstanced">InstancedMesh</button>
+    </div>
+
+    <label>
+      오브젝트 수: <span class="stat" id="countVal">500</span><br>
+      <input type="range" id="countSlider" min="100" max="5000" value="500" step="100" />
+    </label>
+
+    <hr style="border-color: #333; margin: 8px 0;">
+
+    <div>드로우콜: <span class="stat" id="drawCalls">-</span></div>
+    <div>삼각형 수: <span class="stat" id="triangles">-</span></div>
+    <div>FPS: <span class="stat" id="fps">-</span></div>
+    <div>방식: <span id="methodName" class="bad">일반 Mesh (드로우콜 多)</span></div>
+
+    <hr style="border-color: #333; margin: 8px 0;">
+
+    <div style="color: #888; font-size: 11px; line-height: 1.8;">
+      일반 Mesh: N개 = N번 드로우콜<br>
+      InstancedMesh: N개 = <strong style="color:#44ff88;">1번</strong> 드로우콜
+    </div>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const canvas = document.querySelector('#c');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, canvas });
+
+    const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 500);
+    camera.position.set(0, 20, 60);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111122);
+    scene.fog = new THREE.Fog(0x111122, 100, 300);
+
+    // 조명
+    scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2);
+    dirLight.position.set(10, 20, 10);
+    scene.add(dirLight);
+
+    // ─────────────────────────────────────────
+    // 공통 리소스
+    // ─────────────────────────────────────────
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const mat = new THREE.MeshPhongMaterial({ color: 0x44aaff });
+
+    let currentMode = 'normal';
+    let currentCount = 500;
+    let objectGroup = null;
+    let instancedMesh = null;
+
+    // 임시 행렬/벡터 (재사용)
+    const matrix    = new THREE.Matrix4();
+    const position  = new THREE.Vector3();
+    const euler     = new THREE.Euler();
+    const quaternion = new THREE.Quaternion();
+    const scale     = new THREE.Vector3(1, 1, 1);
+    const color     = new THREE.Color();
+
+    // ─────────────────────────────────────────
+    // 씬 초기화
+    // ─────────────────────────────────────────
+    function clearScene() {
+      if (objectGroup) {
+        objectGroup.children.forEach(child => {
+          child.geometry?.dispose();
+        });
+        scene.remove(objectGroup);
+        objectGroup = null;
+      }
+      if (instancedMesh) {
+        scene.remove(instancedMesh);
+        instancedMesh = null;
+      }
+    }
+
+    function getRandomPos() {
+      return [
+        (Math.random() - 0.5) * 80,
+        (Math.random() - 0.5) * 40,
+        (Math.random() - 0.5) * 80,
+      ];
+    }
+
+    // 일반 Mesh 방식
+    function buildNormal(count) {
+      clearScene();
+      objectGroup = new THREE.Group();
+
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(geo, mat); // 같은 geo/mat 재사용
+        mesh.position.set(...getRandomPos());
+        mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+        objectGroup.add(mesh);
+      }
+
+      scene.add(objectGroup);
+
+      document.getElementById('methodName').textContent = `일반 Mesh (드로우콜 ${count}개)`;
+      document.getElementById('methodName').className = 'bad';
+    }
+
+    // InstancedMesh 방식
+    function buildInstanced(count) {
+      clearScene();
+
+      instancedMesh = new THREE.InstancedMesh(geo, mat.clone(), count);
+      instancedMesh.material.color.set(0x44aaff);
+
+      for (let i = 0; i < count; i++) {
+        position.set(...getRandomPos());
+        euler.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+        quaternion.setFromEuler(euler);
+        scale.set(1, 1, 1);
+
+        matrix.compose(position, quaternion, scale);
+        instancedMesh.setMatrixAt(i, matrix);
+
+        // 인스턴스별 색상
+        color.setHSL(i / count, 0.7, 0.5);
+        instancedMesh.setColorAt(i, color);
+      }
+
+      instancedMesh.instanceMatrix.needsUpdate = true;
+      if (instancedMesh.instanceColor) {
+        instancedMesh.instanceColor.needsUpdate = true;
+      }
+
+      scene.add(instancedMesh);
+
+      document.getElementById('methodName').textContent = `InstancedMesh (드로우콜 1개!)`;
+      document.getElementById('methodName').className = 'good';
+    }
+
+    function rebuild() {
+      if (currentMode === 'normal') {
+        buildNormal(currentCount);
+      } else {
+        buildInstanced(currentCount);
+      }
+    }
+
+    // ─────────────────────────────────────────
+    // UI 이벤트
+    // ─────────────────────────────────────────
+    document.getElementById('btnNormal').addEventListener('click', () => {
+      currentMode = 'normal';
+      document.getElementById('btnNormal').classList.add('active');
+      document.getElementById('btnInstanced').classList.remove('active');
+      rebuild();
+    });
+
+    document.getElementById('btnInstanced').addEventListener('click', () => {
+      currentMode = 'instanced';
+      document.getElementById('btnNormal').classList.remove('active');
+      document.getElementById('btnInstanced').classList.add('active');
+      rebuild();
+    });
+
+    document.getElementById('countSlider').addEventListener('input', e => {
+      currentCount = Number(e.target.value);
+      document.getElementById('countVal').textContent = currentCount;
+      rebuild();
+    });
+
+    // 초기 빌드
+    rebuild();
+
+    // ─────────────────────────────────────────
+    // FPS 계산
+    // ─────────────────────────────────────────
+    let lastTime = 0;
+    let frameCount = 0;
+    let fps = 0;
+
+    function updateStats(now) {
+      frameCount++;
+      if (now - lastTime >= 1000) {
+        fps = Math.round(frameCount * 1000 / (now - lastTime));
+        frameCount = 0;
+        lastTime = now;
+        document.getElementById('fps').textContent = fps;
+        document.getElementById('drawCalls').textContent = renderer.info.render.calls;
+        document.getElementById('triangles').textContent = renderer.info.render.triangles.toLocaleString();
+      }
+    }
+
+    // ─────────────────────────────────────────
+    // 반응형 처리
+    // ─────────────────────────────────────────
+    function resizeRendererToDisplaySize(renderer) {
+      const canvas = renderer.domElement;
+      const pixelRatio = window.devicePixelRatio;
+      const width  = Math.floor(canvas.clientWidth  * pixelRatio);
+      const height = Math.floor(canvas.clientHeight * pixelRatio);
+      const needResize = canvas.width !== width || canvas.height !== height;
+      if (needResize) renderer.setSize(width, height, false);
+      return needResize;
+    }
+
+    // ─────────────────────────────────────────
+    // 애니메이션
+    // ─────────────────────────────────────────
+    function animate(time) {
+      if (resizeRendererToDisplaySize(renderer)) {
+        const canvas = renderer.domElement;
+        camera.aspect = canvas.clientWidth / canvas.clientHeight;
+        camera.updateProjectionMatrix();
+      }
+
+      // 일반 Mesh 회전
+      if (objectGroup) {
+        objectGroup.rotation.y = time * 0.0002;
+      }
+
+      // InstancedMesh 회전 (전체를 하나의 오브젝트로)
+      if (instancedMesh) {
+        instancedMesh.rotation.y = time * 0.0002;
+      }
+
+      updateStats(time);
+      controls.update();
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
